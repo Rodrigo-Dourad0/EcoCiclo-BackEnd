@@ -4,13 +4,14 @@ import br.com.ifba.ecociclo.modulos.resgate.dto.response.ResgateResponseDTO;
 import br.com.ifba.ecociclo.modulos.resgate.enums.StatusResgate;
 import br.com.ifba.ecociclo.modulos.resgate.model.Resgate;
 import br.com.ifba.ecociclo.modulos.resgate.repository.ResgateRepository;
+import br.com.ifba.ecociclo.infraestructure.exception.RecursoNaoEncontradoException;
+import br.com.ifba.ecociclo.infraestructure.security.SecurityActor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -20,42 +21,50 @@ public class ResgateService {
 
     @Transactional(readOnly = true)
     public List<ResgateResponseDTO> listarTodos() {
+        SecurityActor.requireAdmin();
         return resgateRepository.findAll().stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public ResgateResponseDTO buscarPorId(UUID id) {
         Resgate resgate = resgateRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Resgate não encontrado com o ID: " + id));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Resgate não encontrado com o ID: " + id));
+        SecurityActor.requireSelfOrAdmin(resgate.getDoador().getId());
         return mapToResponse(resgate);
     }
 
     @Transactional(readOnly = true)
     public List<ResgateResponseDTO> listarPorDoador(UUID doadorId) {
+        SecurityActor.requireSelfOrAdmin(doadorId);
         return resgateRepository.findByDoador_Id(doadorId).stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<ResgateResponseDTO> listarPorStatus(StatusResgate status) {
+        SecurityActor.requireAdmin();
         return resgateRepository.findByStatus(status).stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<ResgateResponseDTO> listarPorDoadorEStatus(UUID doadorId, StatusResgate status) {
+        SecurityActor.requireSelfOrAdmin(doadorId);
         return resgateRepository.findByDoador_IdAndStatus(doadorId, status).stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<ResgateResponseDTO> listarPendentes() {
-        return listarPorStatus(StatusResgate.PENDENTE);
+        SecurityActor.requireAdmin();
+        return resgateRepository.findByStatus(StatusResgate.PENDENTE).stream()
+                .map(this::mapToResponse)
+                .toList();
     }
 
     private ResgateResponseDTO mapToResponse(Resgate resgate) {

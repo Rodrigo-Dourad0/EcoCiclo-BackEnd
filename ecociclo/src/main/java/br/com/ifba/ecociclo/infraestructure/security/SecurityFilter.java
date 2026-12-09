@@ -5,7 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -15,13 +15,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 @Component
+@RequiredArgsConstructor
 public class SecurityFilter extends OncePerRequestFilter {
 
-    @Autowired
-    private TokenService tokenService;
+    private static final String PREFIXO_BEARER = "Bearer ";
 
-    @Autowired
-    private UsuarioRepository repository;
+    
+    private final TokenService tokenService;
+    private final UsuarioRepository repository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -45,10 +46,22 @@ public class SecurityFilter extends OncePerRequestFilter {
     }
 
     private String recuperarToken(HttpServletRequest request) {
-        var authorizationHeader = request.getHeader("Authorization");
-        if (authorizationHeader != null) {
-            return authorizationHeader.replace("Bearer ", "");
+        return extrairToken(request.getHeader("Authorization"));
+    }
+
+    /**
+     * Extrai o token de um cabeçalho no formato {@code Authorization: Bearer <token>}.
+     *
+     * <p>Retorna {@code null} quando o cabeçalho está ausente, usa outro esquema
+     * (ex.: {@code Basic}), não tem o prefixo {@code Bearer} ou vem sem token.
+     * O nome do esquema é comparado sem diferenciar maiúsculas (RFC 6750).</p>
+     */
+    static String extrairToken(String authorizationHeader) {
+        if (authorizationHeader == null
+                || !authorizationHeader.regionMatches(true, 0, PREFIXO_BEARER, 0, PREFIXO_BEARER.length())) {
+            return null;
         }
-        return null;
+        String token = authorizationHeader.substring(PREFIXO_BEARER.length()).trim();
+        return token.isEmpty() ? null : token;
     }
 }

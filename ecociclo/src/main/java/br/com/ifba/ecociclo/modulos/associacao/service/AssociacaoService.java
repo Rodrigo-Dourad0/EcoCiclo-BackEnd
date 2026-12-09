@@ -6,6 +6,8 @@ import br.com.ifba.ecociclo.modulos.associacao.model.Associacao;
 import br.com.ifba.ecociclo.modulos.associacao.repository.AssociacaoRepository;
 import br.com.ifba.ecociclo.modulos.coletor.model.Coletor;
 import br.com.ifba.ecociclo.modulos.coletor.repository.ColetorRepository;
+import br.com.ifba.ecociclo.infraestructure.exception.RecursoNaoEncontradoException;
+import br.com.ifba.ecociclo.infraestructure.security.SecurityActor;
 import br.com.ifba.ecociclo.modulos.endereco.dto.response.EnderecoResponseDTO;
 import br.com.ifba.ecociclo.modulos.endereco.model.Endereco;
 import br.com.ifba.ecociclo.modulos.usuario.dto.response.UsuarioResponseDTO;
@@ -16,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -28,6 +29,7 @@ public class AssociacaoService {
 
     @Transactional
     public AssociacaoResponseDTO salvar(AssociacaoRequestDTO dto) {
+        SecurityActor.requireAdmin();
         Associacao associacao = Associacao.builder()
                 .nome(dto.nome())
                 .cnpj(dto.cnpj())
@@ -40,7 +42,7 @@ public class AssociacaoService {
     public List<AssociacaoResponseDTO> listarTodas() {
         return associacaoRepository.findAll().stream()
                 .map(this::toResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -50,6 +52,7 @@ public class AssociacaoService {
 
     @Transactional
     public AssociacaoResponseDTO atualizar(UUID id, AssociacaoRequestDTO dto) {
+        SecurityActor.requireAdmin();
         Associacao associacao = buscarEntidadePorId(id);
 
         if (dto.nome() != null && !dto.nome().isBlank()) {
@@ -67,6 +70,7 @@ public class AssociacaoService {
 
     @Transactional
     public void deletar(UUID id) {
+        SecurityActor.requireAdmin();
         Associacao associacao = buscarEntidadePorId(id);
         coletorRepository.findByAssociacao_Id(id).forEach(coletor -> {
             coletor.setAssociacao(null);
@@ -77,16 +81,19 @@ public class AssociacaoService {
 
     @Transactional(readOnly = true)
     public List<UsuarioResponseDTO> listarColetores() {
+        SecurityActor.requireAdmin();
         return coletorRepository.findAll().stream()
+                .filter(coletor -> !coletor.isExcluido())
                 .map(usuarioService::converterParaResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     @Transactional
     public UsuarioResponseDTO atribuirColetor(UUID associacaoId, UUID coletorId) {
+        SecurityActor.requireAdmin();
         Associacao associacao = buscarEntidadePorId(associacaoId);
         Coletor coletor = coletorRepository.findById(coletorId)
-                .orElseThrow(() -> new RuntimeException("Coletor não encontrado."));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Coletor não encontrado."));
 
         coletor.setAssociacao(associacao);
         coletorRepository.save(coletor);
@@ -95,15 +102,16 @@ public class AssociacaoService {
 
     @Transactional(readOnly = true)
     public List<UsuarioResponseDTO> listarMembros(UUID associacaoId) {
+        SecurityActor.requireAdmin();
         buscarEntidadePorId(associacaoId);
         return coletorRepository.findByAssociacao_Id(associacaoId).stream()
                 .map(usuarioService::converterParaResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     private Associacao buscarEntidadePorId(UUID id) {
         return associacaoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Associação não encontrada."));
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Associação não encontrada."));
     }
 
     private void vincularEndereco(Associacao associacao, AssociacaoRequestDTO dto) {
@@ -120,37 +128,15 @@ public class AssociacaoService {
             return;
         }
 
-        associacao.getEndereco().setLogradouro(dto.endereco().logradouro());
-        associacao.getEndereco().setBairro(dto.endereco().bairro());
-        associacao.getEndereco().setCidade(dto.endereco().cidade());
-        associacao.getEndereco().setEstado(dto.endereco().estado());
-        associacao.getEndereco().setCep(dto.endereco().cep());
+        dto.endereco().copiarPara(associacao.getEndereco());
     }
 
     private Endereco novoEndereco(br.com.ifba.ecociclo.modulos.endereco.dto.request.EnderecoRequestDTO dto) {
-        Endereco endereco = new Endereco();
-        endereco.setLogradouro(dto.logradouro());
-        endereco.setBairro(dto.bairro());
-        endereco.setCidade(dto.cidade());
-        endereco.setEstado(dto.estado());
-        endereco.setCep(dto.cep());
-        return endereco;
+        return dto.paraEntidade();
     }
 
     private AssociacaoResponseDTO toResponse(Associacao associacao) {
-        EnderecoResponseDTO enderecoDto = null;
-        if (associacao.getEndereco() != null) {
-            Endereco e = associacao.getEndereco();
-            enderecoDto = new EnderecoResponseDTO(
-                    e.getId(),
-                    e.getLogradouro(),
-                    e.getBairro(),
-                    e.getCidade(),
-                    e.getEstado(),
-                    e.getCep(),
-                    e.getUsuario() != null ? e.getUsuario().getId() : null
-            );
-        }
+        EnderecoResponseDTO enderecoDto = EnderecoResponseDTO.de(associacao.getEndereco());
 
         long totalColetores = coletorRepository.findByAssociacao_Id(associacao.getId()).size();
 

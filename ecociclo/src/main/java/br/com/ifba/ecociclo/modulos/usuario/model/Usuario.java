@@ -4,16 +4,13 @@ import br.com.ifba.ecociclo.infraestructure.model.Pessoa;
 import br.com.ifba.ecociclo.modulos.endereco.model.Endereco;
 import br.com.ifba.ecociclo.modulos.usuario.enums.TipoPerfil;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
-import lombok.NoArgsConstructor;
-import lombok.ToString;
+import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -21,11 +18,11 @@ import java.util.List;
 @Entity
 @Table(name = "tb_usuarios")
 @Inheritance(strategy = InheritanceType.JOINED)
-@Data
+@Getter
+@Setter
 @SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 public abstract class Usuario extends Pessoa implements UserDetails, java.io.Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -40,9 +37,15 @@ public abstract class Usuario extends Pessoa implements UserDetails, java.io.Ser
     @Column(nullable = false)
     private TipoPerfil perfil;
 
+    /** Momento do cadastro (UTC). Nulo em contas antigas. */
+    @Column(updatable = false)
+    private Instant dataCriacao;
+
+    /** Preenchida quando a conta é excluída com histórico (dados anonimizados). */
+    private Instant dataExclusao;
+
     @OneToMany(mappedBy = "usuario", cascade = CascadeType.ALL, orphanRemoval = true)
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
+    @Builder.Default
     private List<Endereco> enderecos = new ArrayList<>();
 
     public void adicionarEndereco(Endereco endereco) {
@@ -104,6 +107,17 @@ public abstract class Usuario extends Pessoa implements UserDetails, java.io.Ser
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return !isExcluido();
+    }
+
+    @PrePersist
+    void registrarDataCriacao() {
+        if (dataCriacao == null) {
+            dataCriacao = Instant.now();
+        }
+    }
+
+    public boolean isExcluido() {
+        return dataExclusao != null;
     }
 }
